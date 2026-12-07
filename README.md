@@ -1,93 +1,72 @@
-# HARBOR CITY CUP: 6-match cup run, 8 teams, 12 upgrades, 20 achievements — win the monsoon final in Kochi
-
 [![make.fun · best-soccer-game-20261207-1600](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![rank](https://make.fun/badge/best-soccer-game-20261207-1600/Galabaderihu/best-soccer-game-20261207-1600/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![reward](https://make.fun/badge/best-soccer-game-20261207-1600/Galabaderihu/best-soccer-game-20261207-1600/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 
-Entry for the make.fun bounty **“Make the best soccer game”**
-(`best-soccer-game-20261207-1600`, $100 in USDC, 50 paid places, ends 8 Dec 2026 16:00 UTC).
+# HARBOR CITY CUP: 6-match cup run, 8 teams, 12 upgrades, 20 achievements — win the monsoon final in Kochi
 
-A complete, original 2D soccer game that runs offline in desktop Chrome from
-static files — no build step, no network requests, no libraries. You manage
-the **Kochi Dockers** through the Harbor City Cup in Kochi, Kerala: three
-group games, a quarter-final, a semi-final, and a final in a monsoon
-downpour at Marine Drive.
+A complete, original 2D top-down soccer game for the [make.fun best soccer game bounty](https://make.fun/bounty/best-soccer-game-20261207-1600). You manage the invented **Kochi Dockers** through a 6-match cup in Kochi, Kerala — 3 group games with a live simulated group table, then a quarter-final, a semi-final, and a monsoon final — against 7 other invented Kochi harbour clubs. Every number in the title is real in the code.
 
 ## Play it
 
-Serve `game/` with any static server and open `game/index.html`:
+Serve `game/` with any static server and open `game/index.html` in desktop Chrome:
 
 ```sh
-cd game && python3 -m http.server 8080
+node serve.ts   # serves game/ at http://localhost:8080
 ```
+
+No network requests, no build step, no audio files — all sound is synthesized with WebAudio.
 
 ## Controls
 
-- **WASD / arrow keys** — move the highlighted player (auto-switches to the
-  man nearest the ball)
-- **SHIFT** — sprint (drains stamina; tired legs lose a third of their pace)
-- **SPACE tap** — pass to the best-placed teammate (steer with the movement
-  keys, or click on the pitch to pass toward that spot)
-- **SPACE hold + release** — shoot, with a power bar; longer hold, harder
-  and higher the shot
-- **SPACE near an opponent carrier** — tackle
-- **M** — mute · **ENTER** — advance screens · **Mouse** — menus, tactics,
-  training shop
+- **WASD / arrow keys** — move your player (gold ring)
+- **Shift** — sprint (drains stamina; tired legs slow)
+- **Space tap** — pass to the best teammate
+- **Space hold** — charge a shot, release to fire (power bar)
+- **Space near their carrier** — tackle and win it back
+- **Mouse** — every menu, tactic, training choice, and penalty aim
 
-## The cup
+## The campaign — 6 interlocking systems
 
-Six matches, eight invented Kochi harbour clubs (Dockers, Fort Cochin
-Mariners, Mattancherry Spice Traders, Ernakulam Express, Alleppey Backwater
-Rovers, Vypeen Islanders, Willingdon Wharfers, Marine Drive Strikers). The
-group table is simulated live; finish top two or go home. Knockout ties go
-to golden goal, then a penalty shootout you take part in.
+1. **Stamina** — sprinting drains it, standing recovers it, tired legs slow.
+2. **Morale / form** — wins lift the team (+8), defeats sting (−6); morale bends speed and passing.
+3. **Tactics** — 3 formations (2-2-1 Balanced, 3-1-1 Harbour Wall, 1-3-1 Monsoon Press) × 3 pressing styles (Low Block, Balanced, High Press), chosen between matches.
+4. **Training** — 12 upgrades bought with points banked per match (win 10, draw 6, loss 3, +1 per goal, +2 clean sheet).
+5. **Weather** — clear → drizzle → rain → monsoon final; wet pitches let the ball slide further and tire legs faster, umbrellas come out in the crowd.
+6. **Achievements + career record** — 20 achievements and a W/D/L, goals and clean-sheet record that persists between visits.
 
-## Six interlocking systems
+## The match
 
-1. **Stamina** — sprinting drains it, tired players slow down; it recovers
-   between halves and matches.
-2. **Morale / form** — wins lift the room and make the team quicker; losses
-   drag it down.
-3. **Tactics** — pick a formation (Balanced 2-2, Attacking 1-3, Defensive
-   3-1) and a pressing style between matches; they change how your AI
-   teammates press, support and hold shape.
-4. **Training upgrades** — wins, goals and clean sheets bank training
-   points; spend them on 12 upgrades (pace, shooting, passing, stamina,
-   tackling, keeping, morale, long shots, pressing, monsoon boots…).
-5. **Weather** — clear evenings, light rain, and a monsoon final: rain grips
-   the ball, drains stamina faster, and brings the umbrellas out in the
-   crowd.
-6. **Achievements + career record** — 20 achievements (first goal, derby
-   day, hat-trick, perfect cup…) and a running W/D/L record with a live
-   group table.
+- 6-a-side (keeper + 5 outfield), striped pitch with marked areas, goals with nets, two readable kits, a ball with a trail that reads at speed.
+- Scoreboard with clock (1 real second = 1 clock-minute, 90-minute matches), shots that rise, a crowd that bounces and roars at goals.
+- Tied knockouts go to golden goal, then a playable penalty shootout (aim with the mouse, lock the power, dive to save).
+- Throw-ins, corners and goal kicks; full time settles the group table and banks training points.
 
-## What the judge sees
+## Files
 
-- A real match: striped pitch with marked areas, two goals with nets,
-  two readable kits, a ball with a trail that reads at speed, a
-  scoreboard with a running clock, and a match that ends (full-time,
-  golden goal, penalties).
-- Feel: passes travel, shots rise off the grass, the crowd jumps and
-  cheers when the ball crosses the line; synthesized whistle, kicks and
-  crowd noise (WebAudio, no audio files).
-- Structure: the game's own source is split by job —
-  `src/pitch.js` (the ground and the crowd), `src/players.js` (running and
-  stamina), `src/ball.js` (physics and the rising shot), `src/ai.js`
-  (pressing, passing, shooting, keeping), `src/tactics.js` (teams,
-  formations, weather, upgrades, achievements), `src/career.js` (the cup
-  run), `src/audio.js` (synthesized sound), `src/ui.js` (scoreboard and
-  screens), `src/shots.js` (screenshot staging), `src/main.js` (the engine).
-
-## Handing it in
-
-```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+game/
+  index.html        the page
+  src/
+    main.js         bootstrap, input, screen state machine, game loop
+    config.js       pitch, 8 clubs, formations, pressing, upgrades, achievements, weather
+    match.js        the match: clock, goals, restarts, golden goal, penalties, full time
+    players.js      squads, movement, stamina, drawing readable kits
+    ai.js           opponent attackers/defenders, AI teammates, goalkeepers
+    ball.js         ball physics, height, bounce, trail
+    pitch.js        striped grass, marked areas, goals, crowd, rain, banners
+    tactics.js      formation/pressing effects, upgrade + morale modifiers
+    career.js       the cup, live group table, shop, achievements, record, save
+    audio.js        synthesized whistle, kicks, crowd, UI clicks (WebAudio)
+    ui.js           hub, tactics, shop, achievements, result sheet
+    shots.js        ?shot= staging for screenshots, ?selftest=1 scripted test
+main.ts             hands the game in: copies game/ + screenshots/ to /output, writes dossier.json
 ```
 
-`main.ts` (Node 22, standard library only) copies `game/` and
-`screenshots/` to `/output` and writes `/output/dossier.json` with the
-vendored `vendor/makefun-game.ts` library.
+## Screenshots
 
-## License
+All four are real renders of this game's own code in headless Chrome (`?shot=goal|attack|tactics|final` stages the moment; the game draws it).
 
-MIT — see `LICENSE`.
+- `1-goal.png` — the cover: GOAL! at 67', Dockers 2–1, the ball in the net
+- `2-attack.png` — building an attack with the shot power bar charged
+- `3-tactics.png` — the tactics screen: formations × pressing
+- `4-monsoon-final.png` — the monsoon final, 1–1 at 88', rain hammering down

@@ -1,112 +1,132 @@
-// ball.js — the ball: its physics, its rise on a shot, its shadow, and the
-// trail it leaves when it travels. A shot that rises is a ball whose z leaves
-// the ground and comes back down under gravity.
+// Harbor City Cup — the ball: physics, height (shots rise), bounce, and a trail
+// so it still reads at speed. The ball is owned by a player while dribbling,
+// free while travelling, and nobody's during kickoff and restarts.
+import { PITCH, PITCH_CX, PITCH_CY, GOAL_HALF, CROSSBAR_Z, BALL_R } from './config.js';
 
-import { PITCH, goalMouthY } from './pitch.js';
+export function createBall() {
+  return {
+    x: PITCH_CX, y: PITCH_CY, z: 0,
+    vx: 0, vy: 0, vz: 0,
+    owner: null, // the player object dribbling it, or null when loose
+    lastTouch: null, // 'home' | 'away' — decides throw-ins and corners
+    trail: [], // recent positions, newest first
+    spin: 0,
+  };
+}
 
-export class Ball {
-  constructor() {
-    this.trail = [];
-    this.reset(PITCH.w / 2, PITCH.h / 2);
-  }
+export function resetBall(ball) {
+  ball.x = PITCH_CX;
+  ball.y = PITCH_CY;
+  ball.z = 0;
+  ball.vx = 0; ball.vy = 0; ball.vz = 0;
+  ball.owner = null;
+  ball.trail.length = 0;
+}
 
-  reset(x, y) {
-    this.x = x; this.y = y;
-    this.z = 0;               // height above the grass
-    this.vx = 0; this.vy = 0; this.vz = 0;
-    this.owner = null;        // the Player dribbling it, or null when loose
-    this.lastTouch = null;    // team id of the last player to touch it
-    this.trail.length = 0;
-  }
+// A shot: velocity toward the target, height from power. Returns nothing.
+export function shootBall(ball, fromX, fromY, targetX, targetY, power, weather) {
+  const dx = targetX - fromX;
+  const dy = targetY - fromY;
+  const dist = Math.hypot(dx, dy) || 1;
+  const speed = (340 + power * 620) * weather.ballSlide;
+  ball.owner = null;
+  ball.vx = (dx / dist) * speed;
+  ball.vy = (dy / dist) * speed;
+  ball.vz = 60 + power * 260; // harder shots rise higher
+  ball.z = 2;
+}
 
-  get speed() { return Math.hypot(this.vx, this.vy); }
+// A pass: quick, low, and aimed to arrive where the receiver is running to.
+export function passBall(ball, fromX, fromY, targetX, targetY, speed, weather) {
+  const dx = targetX - fromX;
+  const dy = targetY - fromY;
+  const dist = Math.hypot(dx, dy) || 1;
+  const v = Math.min(620, speed * weather.ballSlide);
+  ball.owner = null;
+  ball.vx = (dx / dist) * v;
+  ball.vy = (dy / dist) * v;
+  ball.vz = 0;
+  ball.z = 0;
+}
 
-  // A kick: set velocity across the pitch and, for a shot, lift off the grass.
-  kick(tx, ty, power, lift = 0) {
-    const dx = tx - this.x, dy = ty - this.y;
-    const d = Math.hypot(dx, dy) || 1;
-    this.vx = (dx / d) * power;
-    this.vy = (dy / d) * power;
-    this.vz = lift;
-    this.owner = null;
-  }
-
-  update(dt, weather) {
-    if (this.owner) {
-      // Dribbled: ride just ahead of the carrier's boots. The ball never
-      // crosses the line on a dribble — a goal has to be struck, not walked in.
-      const o = this.owner;
-      this.x = Math.max(4, Math.min(PITCH.w - 4, o.x + Math.cos(o.facing) * 16));
-      this.y = Math.max(4, Math.min(PITCH.h - 4, o.y + Math.sin(o.facing) * 16));
-      this.z = 0;
-      this.vx = o.vx; this.vy = o.vy;
-      this.pushTrail();
-      return;
+export function updateBall(ball, dt, weather) {
+  if (ball.owner) {
+    // Dribble: the ball rides a step ahead of its owner.
+    const o = ball.owner;
+    ball.x = o.x + Math.cos(o.facing) * 16;
+    ball.y = o.y + Math.sin(o.facing) * 16;
+    ball.z = 0;
+    ball.vx = 0; ball.vy = 0; ball.vz = 0;
+  } else {
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    ball.z += ball.vz * dt;
+    ball.vz -= 520 * dt; // gravity
+    if (ball.z <= 0) {
+      ball.z = 0;
+      if (Math.abs(ball.vz) > 60) {
+        ball.vz = -ball.vz * 0.45; // bounce
+      } else {
+        ball.vz = 0;
+      }
     }
-    // Roll and slide: rain grips the ball and slows it sooner.
-    const gripFactor = 0.45 + 0.35 * (1 - weather.ballGrip); // clear 0.45, monsoon ~0.50
-    const f = Math.pow(gripFactor, dt);
-    this.vx *= f;
-    this.vy *= f;
-    if (Math.abs(this.vx) < 4) this.vx = 0;
-    if (Math.abs(this.vy) < 4) this.vy = 0;
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
-    // Height: gravity pulls a rising shot back down.
-    if (this.z > 0 || this.vz !== 0) {
-      this.vz -= 420 * dt;
-      this.z += this.vz * dt;
-      if (this.z <= 0) { this.z = 0; this.vz = 0; }
+    // Rolling friction: wet pitches let it slide further.
+    const friction = ball.z > 0 ? 0.35 : 1.55 / weather.ballSlide;
+    const drag = Math.max(0, 1 - friction * dt);
+    ball.vx *= drag;
+    ball.vy *= drag;
+    if (Math.hypot(ball.vx, ball.vy) < 8) {
+      ball.vx = 0;
+      ball.vy = 0;
     }
-    this.pushTrail();
+    ball.spin += Math.hypot(ball.vx, ball.vy) * dt * 0.02;
   }
+  // Trail: record fast movement so the ball reads at speed.
+  const speed = Math.hypot(ball.vx, ball.vy);
+  if (speed > 260) {
+    ball.trail.unshift({ x: ball.x, y: ball.y, z: ball.z });
+    if (ball.trail.length > 14) ball.trail.pop();
+  } else if (ball.trail.length > 0) {
+    ball.trail.pop();
+  }
+}
 
-  pushTrail() {
-    this.trail.push({ x: this.x, y: this.y, z: this.z });
-    if (this.trail.length > 14) this.trail.shift();
-  }
+// Has the ball crossed a goal line inside the mouth, below the bar?
+export function ballGoalSide(ball) {
+  if (ball.z > CROSSBAR_Z) return null;
+  if (ball.x < PITCH.x && Math.abs(ball.y - PITCH_CY) < GOAL_HALF) return 'away'; // into the left goal: away scores? no — see match.js
+  if (ball.x > PITCH.x + PITCH.w && Math.abs(ball.y - PITCH_CY) < GOAL_HALF) return 'home';
+  return null;
+}
 
-  // Where the ball is heading, for AI and for the goal test.
-  get crossesLeftGoal() {
-    const { top, bottom } = goalMouthY();
-    return this.x < 2 && this.y > top && this.y < bottom && this.z < 42;
-  }
-  get crossesRightGoal() {
-    const { top, bottom } = goalMouthY();
-    return this.x > PITCH.w - 2 && this.y > top && this.y < bottom && this.z < 42;
-  }
-
-  draw(ctx) {
-    // Trail: a fading white streak when the ball travels fast.
-    if (this.speed > 260 && this.trail.length > 2) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      const start = this.trail[0];
-      ctx.moveTo(start.x, start.y - start.z);
-      for (const p of this.trail) ctx.lineTo(p.x, p.y - p.z);
-      ctx.stroke();
-    }
-    // Shadow stays on the grass; the ball rises above it.
-    const sy = this.y;
-    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+export function drawBall(ctx, ball) {
+  // Trail first, oldest faintest.
+  for (let i = ball.trail.length - 1; i >= 0; i--) {
+    const t = ball.trail[i];
+    const a = 0.28 * (1 - i / ball.trail.length);
+    ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
     ctx.beginPath();
-    ctx.ellipse(this.x, sy + 6, 11 - Math.min(5, this.z / 12), 5 - Math.min(2.5, this.z / 24), 0, 0, Math.PI * 2);
+    ctx.arc(t.x, t.y - t.z, BALL_R * (1 - i / (ball.trail.length + 4)), 0, Math.PI * 2);
     ctx.fill();
-    const by = this.y - this.z;
-    const r = 10 + this.z * 0.02;
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath(); ctx.arc(this.x, by, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.5;
-    ctx.stroke();
-    // Classic pentagon patches, so it reads as a ball at speed.
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath(); ctx.arc(this.x, by, 3.2, 0, Math.PI * 2); ctx.fill();
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.5;
-      ctx.beginPath();
-      ctx.arc(this.x + Math.cos(a) * 7, by + Math.sin(a) * 7, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
+  // Shadow on the grass (shrinks and fades as the ball rises).
+  const h = Math.min(ball.z, 90);
+  ctx.fillStyle = `rgba(0,0,0,${(0.3 * (1 - h / 120)).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(ball.x, ball.y + 4, BALL_R * (1 - h / 160), BALL_R * 0.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The ball itself: white with black patches that rotate with spin.
+  const by = ball.y - ball.z;
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(ball.x, by, BALL_R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(ball.x + Math.cos(ball.spin) * 3, by + Math.sin(ball.spin) * 3, 2.6, 0, Math.PI * 2);
+  ctx.arc(ball.x - Math.cos(ball.spin + 1.2) * 4, by - Math.sin(ball.spin + 1.2) * 4, 2, 0, Math.PI * 2);
+  ctx.fill();
 }

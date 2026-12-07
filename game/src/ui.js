@@ -1,291 +1,442 @@
-// ui.js — everything drawn in screen space: the scoreboard and clock, the
-// title and cup-bracket screens, the tactics room and training shop, the
-// full-time result, the champion's parade, and the achievement toasts. Buttons
-// are drawn and registered here; main.js answers the clicks.
+// Harbor City Cup — every screen that is not the pitch: the cup hub, tactics,
+// the training shop, achievements, and the full-time result sheet. Mouse-driven.
+import { VIEW, CUP_ROUNDS, FORMATIONS, PRESSING, UPGRADES, ACHIEVEMENTS, clubById, WEATHER } from './config.js';
+import { tableOrder, nextRound, nextOpponent } from './career.js';
 
-import { CUP_NAME, CUP_TAGLINE, CUP_ROUNDS, FORMATIONS, PRESSING, UPGRADES, ACHIEVEMENTS, WEATHERS, TEAMS } from './tactics.js';
-
-function panel(ctx, x, y, w, h, fill = 'rgba(10, 20, 35, 0.88)') {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 14);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-}
-
-function text(ctx, str, x, y, size, color = '#f8fafc', weight = 'bold', align = 'center') {
-  ctx.fillStyle = color;
-  ctx.font = `${weight} ${size}px system-ui, sans-serif`;
-  ctx.textAlign = align;
+export function drawButton(ctx, b) {
+  const hover = b.hover;
+  ctx.fillStyle = b.disabled ? '#334155' : hover ? '#facc15' : '#0e7490';
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.strokeStyle = hover && !b.disabled ? '#f8fafc' : 'rgba(248,250,252,0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = b.disabled ? '#94a3b8' : hover ? '#0f172a' : '#f8fafc';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(str, x, y);
+  ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1);
 }
 
-// Draw a button and register it for clicks. `game.buttons` is rebuilt each frame.
-export function button(game, ctx, id, label, x, y, w, h, opts = {}) {
-  const hover = game.mouse.x >= x && game.mouse.x <= x + w && game.mouse.y >= y && game.mouse.y <= y + h;
-  const disabled = opts.disabled;
-  ctx.fillStyle = disabled ? 'rgba(100,116,139,0.5)' : hover ? '#f59e0b' : (opts.color || '#0d9488');
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  text(ctx, label, x + w / 2, y + h / 2 + 1, opts.size || 17, disabled ? '#cbd5e1' : '#ffffff');
-  if (!disabled) game.buttons.push({ id, x, y, w, h, action: opts.action || id });
-  return { x, y, w, h };
+function titleBar(ctx, title, sub) {
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, VIEW.w, 96);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 92, VIEW.w, 4);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 40px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 40, 44);
+  if (sub) {
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(sub, 40, 76);
+  }
 }
 
-export function drawScoreboard(ctx, W, game) {
-  const m = game.match;
+function backButton(game) {
+  return { id: 'back', label: '← Back to the Cup Hub', x: 1020, y: 20, w: 220, h: 52 };
+}
+
+function panel(ctx, x, y, w, h) {
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, w, h);
+}
+
+// ---- Cup hub ---------------------------------------------------------------
+export function drawHub(ctx, game) {
   const career = game.career;
-  const barW = 640, barH = 46;
-  const x = (W - barW) / 2, y = 10;
-  panel(ctx, x, y, barW, barH, 'rgba(8, 18, 32, 0.92)');
-  // Home team chip.
-  ctx.fillStyle = m.home.color;
-  ctx.beginPath(); ctx.roundRect(x + 8, y + 7, 150, 32, 8); ctx.fill();
-  text(ctx, `${m.home.short}  ${m.homeScore}`, x + 83, y + 24, 18, '#ffffff');
-  text(ctx, '—', x + barW / 2, y + 24, 18, '#94a3b8');
-  ctx.fillStyle = m.away.color;
-  ctx.beginPath(); ctx.roundRect(x + barW - 158, y + 7, 150, 32, 8); ctx.fill();
-  text(ctx, `${m.awayScore}  ${m.away.short}`, x + barW - 83, y + 24, 18, '#ffffff');
-  // Clock in the middle.
-  const clock = matchClockText(m);
-  text(ctx, clock, x + barW / 2, y + 12, 15, '#fde047');
-  const stage = m.phase === 'shootout' ? 'PENALTIES' : m.goldenGoal ? 'GOLDEN GOAL' : (m.half === 1 ? '1ST HALF' : '2ND HALF');
-  text(ctx, stage, x + barW / 2, y + 32, 11, '#cbd5e1');
-  // Match label + weather, left and right of the bar.
-  text(ctx, `${game.career.currentRound ? game.career.currentRound.label : ''} — match ${career.matchIndex + 1} of 6`, x - 12, y + 14, 13, '#e2e8f0', 'bold', 'right');
-  text(ctx, `${m.weather.icon} ${m.weather.name}`, x + barW + 12, y + 14, 13, '#e2e8f0', 'bold', 'left');
-  text(ctx, `Morale ${Math.round(career.morale)}`, x + barW + 12, y + 34, 12, '#94a3b8', 'normal', 'left');
-}
+  const buttons = [];
+  ctx.fillStyle = '#0b1526';
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  titleBar(ctx, 'HARBOR CITY CUP', 'Kochi, Kerala  •  6 matches  •  8 clubs  •  12 upgrades  •  20 achievements');
+  const round = nextRound(career);
+  const opp = nextOpponent(career);
+  const done = !round || !opp;
 
-export function matchClockText(m) {
-  const total = m.clockMin;
-  const mm = Math.floor(total);
-  const ss = Math.floor((total - mm) * 60);
-  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-}
-
-export function drawHudExtras(ctx, W, H, game) {
-  const m = game.match;
-  const c = game.controlled;
-  // Controlled player's stamina bar, bottom-left.
-  if (c && m.phase === 'play') {
-    panel(ctx, 14, H - 66, 250, 54, 'rgba(8, 18, 32, 0.85)');
-    text(ctx, `${c.name}  #${c.number}`, 26, H - 50, 13, '#f8fafc', 'bold', 'left');
-    ctx.fillStyle = 'rgba(255,255,255,0.15)';
-    ctx.beginPath(); ctx.roundRect(26, H - 38, 226, 10, 5); ctx.fill();
-    const frac = c.stamina / c.maxStamina;
-    ctx.fillStyle = frac > 0.5 ? '#4ade80' : frac > 0.25 ? '#facc15' : '#ef4444';
-    ctx.beginPath(); ctx.roundRect(26, H - 38, 226 * frac, 10, 5); ctx.fill();
-    text(ctx, c.tired ? 'TIRED — ease off the sprint' : 'STAMINA', 26, H - 21, 11, '#cbd5e1', 'normal', 'left');
+  // Cup progress: six boxes, played ones ticked, next one lit.
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'left';
+  ctx.fillText('THE CUP RUN', 40, 128);
+  for (let i = 0; i < CUP_ROUNDS.length; i++) {
+    const r = CUP_ROUNDS[i];
+    const x = 40 + i * 202;
+    const played = i < career.roundIndex;
+    const isNext = i === career.roundIndex && !done;
+    ctx.fillStyle = played ? '#166534' : isNext ? '#0e7490' : '#1e293b';
+    ctx.fillRect(x, 142, 188, 64);
+    ctx.strokeStyle = isNext ? '#facc15' : 'rgba(248,250,252,0.3)';
+    ctx.lineWidth = isNext ? 3 : 1;
+    ctx.strokeRect(x, 142, 188, 64);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(played ? '✓ ' + r.label : r.label, x + 12, 164);
+    ctx.font = '13px sans-serif';
+    ctx.fillStyle = 'rgba(248,250,252,0.75)';
+    ctx.fillText(played ? 'Played' : isNext ? 'Next up' : WEATHER[r.weather].name, x + 12, 190);
   }
-  // Controls hint, bottom-right.
-  text(ctx, 'WASD / arrows — move · SHIFT — sprint · SPACE tap — pass · hold SPACE — shoot · M — mute', W - 16, H - 18, 12, 'rgba(226,232,240,0.85)', 'normal', 'right');
-  // Charge bar while the player winds up a shot.
-  if (game.shotCharge > 0 && m.phase === 'play') {
-    const bw = 220, bx = (W - bw) / 2, by = H - 96;
-    panel(ctx, bx - 10, by - 10, bw + 20, 34, 'rgba(8, 18, 32, 0.85)');
-    ctx.fillStyle = 'rgba(255,255,255,0.15)';
-    ctx.beginPath(); ctx.roundRect(bx, by, bw, 14, 7); ctx.fill();
-    ctx.fillStyle = game.shotCharge > 0.85 ? '#ef4444' : '#f59e0b';
-    ctx.beginPath(); ctx.roundRect(bx, by, bw * game.shotCharge, 14, 7); ctx.fill();
-    text(ctx, 'SHOT POWER — release to strike', W / 2, by - 22, 12, '#fde047');
-  }
-}
 
-export function drawGoalBanner(ctx, W, H, game) {
-  const m = game.match;
-  if (m.phase !== 'goal' && m.phase !== 'saved') return;
-  const t = m.phaseTimer;
-  const scale = t < 0.25 ? 0.6 + (t / 0.25) * 0.4 : 1;
-  ctx.save();
-  ctx.translate(W / 2, H * 0.32);
-  ctx.scale(scale, scale);
-  if (m.phase === 'goal') {
-    text(ctx, '⚽ GOAL!', 0, 0, 84, '#fde047');
-    text(ctx, m.lastGoalText || '', 0, 62, 24, '#ffffff');
+  // Next fixture card.
+  panel(ctx, 40, 232, 600, 190);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('NEXT FIXTURE', 64, 260);
+  if (done) {
+    ctx.font = '900 30px sans-serif';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(career.knockout.wonCup ? '🏆 CHAMPIONS OF KOCHI!' : 'The cup run is over.', 64, 310);
+    ctx.font = '17px sans-serif';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(career.knockout.wonCup
+      ? 'The Dockers lift the Harbor City Cup in the monsoon rain.'
+      : 'The Dockers bow out. The harbour will remember the run.', 64, 348);
   } else {
-    text(ctx, 'SAVED!', 0, 0, 64, '#7dd3fc');
-    text(ctx, 'The keeper gets a strong hand to it', 0, 52, 20, '#ffffff');
+    const oppClub = clubById(opp);
+    ctx.font = '900 34px sans-serif';
+    ctx.fillText(`DOCKERS  vs  ${oppClub.short}`, 64, 308);
+    ctx.font = '17px sans-serif';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(`${round.label}  •  ${WEATHER[round.weather].name}  •  ${WEATHER[round.weather].label}`, 64, 348);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '15px sans-serif';
+    ctx.fillText('Kick off when you are ready. Check tactics and training first —', 64, 384);
+    ctx.fillText('the monsoon final is no place for tired legs.', 64, 404);
   }
+
+  // Career record card.
+  panel(ctx, 664, 232, 576, 190);
+  const r = career.record;
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('CAREER RECORD', 688, 260);
+  ctx.font = '22px sans-serif';
+  ctx.fillText(`Played ${r.played}   •   Won ${r.won}   •   Drawn ${r.drawn}   •   Lost ${r.lost}`, 688, 296);
+  ctx.fillText(`Goals ${r.gf}–${r.ga}   •   Clean sheets ${r.cleanSheets}`, 688, 328);
+  ctx.fillStyle = '#facc15';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText(`Training points: ${career.points}    Morale: ${career.morale}/100`, 688, 366);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '15px sans-serif';
+  ctx.fillText(`Achievements: ${career.achievements.length} / 20    •    Upgrades owned: ${career.ownedUpgrades.length} / 12`, 688, 396);
+
+  // Group table (live, simulated as the rounds go by).
+  drawGroupTable(ctx, career, 40, 448, 600, 240);
+
+  // How to play.
+  panel(ctx, 664, 448, 576, 240);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('HOW TO PLAY', 688, 476);
+  ctx.font = '16px sans-serif';
+  const lines = [
+    'WASD / arrows — move your player (gold ring).',
+    'SHIFT — sprint. It drains stamina; tired legs slow.',
+    'SPACE tap — pass. Hold SPACE — charge a shot, release to fire.',
+    'SPACE near their carrier — tackle and win it back.',
+    'Mouse — every menu, tactic and training choice.',
+    'Win matches to bank training points, then spend them',
+    'on 12 upgrades before the monsoon final.',
+  ];
+  lines.forEach((line, i) => ctx.fillText(line, 688, 506 + i * 24));
+
+  // Buttons.
+  const bw = 280;
+  const by = 716;
+  buttons.push({ id: 'play', label: done ? 'Play Again — New Cup' : '▶  Play Next Match', x: 40, y: by, w: bw, h: 56, disabled: false });
+  buttons.push({ id: 'tactics', label: 'Tactics & Pressing', x: 340, y: by, w: bw, h: 56 });
+  buttons.push({ id: 'shop', label: `Training Shop (${career.points} pts)`, x: 640, y: by, w: bw, h: 56 });
+  buttons.push({ id: 'achievements', label: `Achievements (${career.achievements.length}/20)`, x: 940, y: by, w: bw, h: 56 });
+  for (const b of buttons) drawButton(ctx, b);
+  return buttons;
+}
+
+export function drawGroupTable(ctx, career, x, y, w, h) {
+  panel(ctx, x, y, w, h);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('GROUP A — LIVE TABLE', x + 24, y + 28);
+  ctx.font = '15px sans-serif';
+  const order = tableOrder(career.groupTable);
+  ctx.fillText('Team', x + 24, y + 58);
+  ctx.textAlign = 'center';
+  ctx.fillText('P', x + 300, y + 58);
+  ctx.fillText('W', x + 350, y + 58);
+  ctx.fillText('D', x + 395, y + 58);
+  ctx.fillText('L', x + 440, y + 58);
+  ctx.fillText('GD', x + 495, y + 58);
+  ctx.fillText('Pts', x + 550, y + 58);
+  ctx.textAlign = 'left';
+  order.forEach((t, i) => {
+    const yy = y + 88 + i * 30;
+    const club = clubById(t.id);
+    ctx.fillStyle = t.id === 'dockers' ? '#facc15' : '#f8fafc';
+    ctx.font = t.id === 'dockers' ? 'bold 16px sans-serif' : '16px sans-serif';
+    ctx.fillText(`${i + 1}. ${club.name}`, x + 24, yy);
+    ctx.textAlign = 'center';
+    ctx.fillText(String(t.p), x + 300, yy);
+    ctx.fillText(String(t.w), x + 350, yy);
+    ctx.fillText(String(t.d), x + 395, yy);
+    ctx.fillText(String(t.l), x + 440, yy);
+    ctx.fillText(String(t.gf - t.ga), x + 495, yy);
+    ctx.fillText(String(t.pts), x + 550, yy);
+    ctx.textAlign = 'left';
+  });
+  ctx.font = '13px sans-serif';
+  ctx.fillStyle = 'rgba(248,250,252,0.7)';
+  ctx.fillText(career.groupDone
+    ? `Group over — Dockers finish ${career.groupPosition === 1 ? '1st' : career.groupPosition === 2 ? '2nd' : career.groupPosition + 'th'}.`
+    : 'Top two go through to the quarter-final.', x + 24, y + h - 16);
+}
+
+// ---- Tactics ---------------------------------------------------------------
+export function drawTactics(ctx, game) {
+  const career = game.career;
+  const buttons = [backButton(game)];
+  ctx.fillStyle = '#0b1526';
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  titleBar(ctx, 'TACTICS', 'Pick a shape and a press before the next match. Both stay until you change them.');
+  // Formations.
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('FORMATION — 3 shapes', 40, 140);
+  Object.values(FORMATIONS).forEach((f, i) => {
+    const x = 40 + i * 400;
+    const selected = career.formation === f.id;
+    ctx.fillStyle = selected ? '#0e7490' : '#1e293b';
+    ctx.fillRect(x, 156, 380, 210);
+    ctx.strokeStyle = selected ? '#facc15' : 'rgba(248,250,252,0.3)';
+    ctx.lineWidth = selected ? 3 : 1;
+    ctx.strokeRect(x, 156, 380, 210);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(f.name, x + 18, 186);
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = 'rgba(248,250,252,0.85)';
+    wrapText(ctx, f.blurb, x + 18, 214, 344, 22);
+    drawMiniPitch(ctx, x + 18, 250, f.spots, true);
+    buttons.push({ id: 'formation:' + f.id, label: selected ? '✓ Selected' : 'Select', x: x + 18, y: 322, w: 140, h: 34 });
+  });
+  // Pressing.
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('PRESSING — how hard the team hunts the ball', 40, 420);
+  Object.values(PRESSING).forEach((p, i) => {
+    const x = 40 + i * 400;
+    const selected = career.pressing === p.id;
+    ctx.fillStyle = selected ? '#0e7490' : '#1e293b';
+    ctx.fillRect(x, 436, 380, 120);
+    ctx.strokeStyle = selected ? '#facc15' : 'rgba(248,250,252,0.3)';
+    ctx.lineWidth = selected ? 3 : 1;
+    ctx.strokeRect(x, 436, 380, 120);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(p.name, x + 18, 466);
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = 'rgba(248,250,252,0.85)';
+    wrapText(ctx, p.blurb, x + 18, 494, 344, 22);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(`Chase ${p.chaseRadius}m  •  Stamina ×${p.staminaCost}`, x + 18, 540);
+    buttons.push({ id: 'pressing:' + p.id, label: selected ? '✓ Selected' : 'Select', x: x + 240, y: 452, w: 120, h: 34 });
+  });
+  // Weather note for the next match.
+  const round = nextRound(career);
+  panel(ctx, 40, 590, 1200, 110);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 17px sans-serif';
+  if (round) {
+    ctx.fillText(`Next up: ${round.label} — ${WEATHER[round.weather].name}.`, 64, 626);
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = 'rgba(248,250,252,0.85)';
+    ctx.fillText(WEATHER[round.weather].id === 'monsoon'
+      ? 'The final is played in a monsoon: the ball slides further and legs tire faster. Pack Monsoon Grip.'
+      : WEATHER[round.weather].id === 'clear'
+        ? 'A clear evening in Kochi — perfect football weather. Sprint freely.'
+        : 'Rain is coming: the ball will skid, so keep passes short and win the second ball.', 64, 656);
+  } else {
+    ctx.fillText('The cup is over — start a new one from the hub to pick fresh tactics.', 64, 640);
+  }
+  for (const b of buttons) drawButton(ctx, b);
+  return buttons;
+}
+
+function drawMiniPitch(ctx, x, y, spots, isHome) {
+  ctx.fillStyle = '#2f7d3a';
+  ctx.fillRect(x, y, 200, 56);
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, 200, 56);
+  ctx.beginPath();
+  ctx.moveTo(x + 100, y);
+  ctx.lineTo(x + 100, y + 56);
+  ctx.stroke();
+  for (const s of spots) {
+    ctx.fillStyle = '#0e7490';
+    ctx.beginPath();
+    ctx.arc(x + 8 + s[0] * 184, y + 6 + s[1] * 44, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.stroke();
+  }
+}
+
+// ---- Training shop -----------------------------------------------------------
+export function drawShop(ctx, game) {
+  const career = game.career;
+  const buttons = [backButton(game)];
+  ctx.fillStyle = '#0b1526';
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  titleBar(ctx, 'TRAINING SHOP', `12 upgrades  •  You have ${career.points} training points  •  Win matches to bank more (win 10, draw 6, loss 3, +1 per goal, +2 clean sheet)`);
+  UPGRADES.forEach((u, i) => {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const x = 40 + col * 305;
+    const y = 130 + row * 200;
+    const owned = career.ownedUpgrades.includes(u.id);
+    const afford = career.points >= u.cost;
+    ctx.fillStyle = owned ? '#166534' : '#1e293b';
+    ctx.fillRect(x, y, 285, 180);
+    ctx.strokeStyle = owned ? '#4ade80' : 'rgba(248,250,252,0.3)';
+    ctx.lineWidth = owned ? 3 : 1;
+    ctx.strokeRect(x, y, 285, 180);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(u.name, x + 16, y + 32);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`${u.cost} pts`, x + 16, y + 58);
+    ctx.fillStyle = 'rgba(248,250,252,0.85)';
+    ctx.font = '15px sans-serif';
+    wrapText(ctx, u.desc, x + 16, y + 84, 253, 21);
+    buttons.push({
+      id: 'buy:' + u.id, label: owned ? '✓ Owned' : afford ? 'Buy' : 'Need more pts',
+      x: x + 16, y: y + 128, w: 150, h: 36, disabled: owned || !afford,
+    });
+  });
+  for (const b of buttons) drawButton(ctx, b);
+  return buttons;
+}
+
+// ---- Achievements ------------------------------------------------------------
+export function drawAchievements(ctx, game) {
+  const career = game.career;
+  const buttons = [backButton(game)];
+  ctx.fillStyle = '#0b1526';
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  titleBar(ctx, 'ACHIEVEMENTS', `${career.achievements.length} of 20 unlocked  •  The cabinet fills as the cup run grows`);
+  ACHIEVEMENTS.forEach((a, i) => {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const x = 40 + col * 305;
+    const y = 130 + row * 118;
+    const got = career.achievements.includes(a.id);
+    ctx.fillStyle = got ? '#78350f' : '#1e293b';
+    ctx.fillRect(x, y, 285, 100);
+    ctx.strokeStyle = got ? '#facc15' : 'rgba(248,250,252,0.25)';
+    ctx.lineWidth = got ? 2 : 1;
+    ctx.strokeRect(x, y, 285, 100);
+    ctx.fillStyle = got ? '#facc15' : 'rgba(248,250,252,0.55)';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText((got ? '★ ' : '☆ ') + a.name, x + 14, y + 28);
+    ctx.fillStyle = got ? '#f8fafc' : 'rgba(248,250,252,0.6)';
+    ctx.font = '14px sans-serif';
+    wrapText(ctx, a.desc, x + 14, y + 52, 257, 19);
+  });
+  for (const b of buttons) drawButton(ctx, b);
+  return buttons;
+}
+
+// ---- Full-time result ----------------------------------------------------------
+export function drawResult(ctx, game) {
+  const career = game.career;
+  const res = career.lastResult;
+  const buttons = [];
+  ctx.fillStyle = '#0b1526';
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  if (!res) {
+    titleBar(ctx, 'RESULT', '');
+    buttons.push({ id: 'back', label: '← Back to the Cup Hub', x: 490, y: 400, w: 300, h: 56 });
+    for (const b of buttons) drawButton(ctx, b);
+    return buttons;
+  }
+  const homeClub = clubById(res.home);
+  const awayClub = clubById(res.away);
+  const won = res.home === 'dockers' ? res.hs > res.as || res.pens : res.as > res.hs || res.pens;
+  const drawn = res.hs === res.as && !res.pens;
+  titleBar(ctx, won ? 'FULL TIME — DOCKERS WIN!' : drawn ? 'FULL TIME — ALL SQUARE' : 'FULL TIME — DEFEAT',
+    `${res.round.label}  •  ${WEATHER[res.round.weather].name}`);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 56px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${homeClub.short}  ${res.hs} – ${res.as}  ${awayClub.short}`, 640, 220);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillStyle = '#facc15';
+  ctx.fillText(res.pens ? 'Won on penalties — the harbour erupts!' : drawn ? 'A point each. On to the next one.' : won ? 'Three points and a step closer to the final.' : 'Back to training. The cup is not over yet.', 640, 264);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '19px sans-serif';
+  ctx.fillText(`Training points banked: +${res.pointsEarned}  (total ${career.points})`, 640, 310);
+  // Group table or knockout note.
+  if (res.round.stage === 'group') {
+    drawGroupTable(ctx, career, 340, 350, 600, 240);
+  } else {
+    panel(ctx, 340, 350, 600, 150);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('KNOCKOUT PROGRESS', 364, 384);
+    ctx.font = '17px sans-serif';
+    const next = nextRound(career);
+    ctx.fillText(next ? `Next: ${next.label}${nextOpponent(career) ? ' vs ' + clubById(nextOpponent(career)).name : ''}` : 'The cup is decided.', 364, 420);
+    ctx.fillText(career.knockout.wonCup ? '🏆 The Harbor City Cup belongs to the Dockers!' : 'Keep going — the monsoon final is waiting.', 364, 452);
+  }
+  buttons.push({ id: 'back', label: 'Continue to the Cup Hub', x: 490, y: 640, w: 300, h: 56 });
+  for (const b of buttons) drawButton(ctx, b);
+  return buttons;
+}
+
+// ---- Small helpers -------------------------------------------------------------
+export function wrapText(ctx, text, x, y, maxW, lineH) {
+  const words = text.split(' ');
+  let line = '';
+  let yy = y;
+  for (const word of words) {
+    const test = line ? line + ' ' + word : word;
+    if (ctx.measureText(test).width > maxW && line) {
+      ctx.fillText(line, x, yy);
+      line = word;
+      yy += lineH;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, x, yy);
+}
+
+// Achievement toast: pops up bottom-centre for a few seconds.
+export function drawToast(ctx, toast, t) {
+  if (!toast) return;
+  const alpha = t < 0.3 ? t / 0.3 : t > 2.6 ? Math.max(0, (3 - t) / 0.4) : 1;
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(120, 53, 15, 0.95)';
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 2;
+  const label = `★ Achievement unlocked: ${toast.name}`;
+  ctx.font = 'bold 19px sans-serif';
+  const w = ctx.measureText(label).width + 44;
+  ctx.fillRect(640 - w / 2, 700, w, 44);
+  ctx.strokeRect(640 - w / 2, 700, w, 44);
+  ctx.fillStyle = '#fde68a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 640, 723);
   ctx.restore();
 }
-
-export function drawShootoutOverlay(ctx, W, H, game) {
-  const s = game.shootout;
-  if (!s) return;
-  panel(ctx, W / 2 - 330, 70, 660, 74, 'rgba(8, 18, 32, 0.92)');
-  text(ctx, 'PENALTY SHOOTOUT', W / 2, 92, 20, '#fde047');
-  text(ctx, s.message, W / 2, 122, 16, '#ffffff');
-  const kicks = s.kicks.map((k) => (k.result === 'goal' ? '●' : k.result === 'miss' ? '○' : '·')).join('  ');
-  text(ctx, `${game.match.home.short}: ${kicks}`, W / 2, 138, 14, '#cbd5e1');
-}
-
-export function drawTitle(ctx, W, H, game) {
-  ctx.fillStyle = 'rgba(4, 12, 24, 0.55)';
-  ctx.fillRect(0, 0, W, H);
-  text(ctx, '⚽', W / 2, 118, 64, '#ffffff');
-  text(ctx, CUP_NAME, W / 2, 196, 58, '#fde047');
-  text(ctx, CUP_TAGLINE, W / 2, 240, 19, '#ffffff');
-  text(ctx, 'Six matches. One harbour. One cup, in the monsoon rain.', W / 2, 272, 16, '#cbd5e1', 'normal');
-  const lines = [
-    'You manage the Kochi Dockers through the Harbor City Cup — group stage,',
-    'quarter-final, semi-final, and a final in a monsoon downpour.',
-    'Win matches to bank training points. Spend them on 12 upgrades.',
-    'Mind stamina, morale, tactics and the weather. 20 achievements await.',
-  ];
-  lines.forEach((l, i) => text(ctx, l, W / 2, 322 + i * 26, 16, '#e2e8f0', 'normal'));
-  button(game, ctx, 'start', '▶  START THE CUP', W / 2 - 160, 470, 320, 56, { size: 20 });
-  text(ctx, 'Keyboard + mouse · desktop Chrome · no account needed, just football', W / 2, 556, 13, '#94a3b8', 'normal');
-  text(ctx, 'An original game. No licensed names, no copied art.', W / 2, 582, 13, '#94a3b8', 'normal');
-}
-
-export function drawBracket(ctx, W, H, game) {
-  const career = game.career;
-  ctx.fillStyle = 'rgba(4, 12, 24, 0.62)';
-  ctx.fillRect(0, 0, W, H);
-  text(ctx, 'THE ROAD TO THE CUP', W / 2, 84, 34, '#fde047');
-  text(ctx, 'Kochi Dockers · Harbor City Cup · Kochi, Kerala', W / 2, 118, 16, '#e2e8f0', 'normal');
-  // Six rounds as a path of cards.
-  const cardW = 340, cardH = 74, gap = 14;
-  const startY = 160;
-  for (let i = 0; i < 6; i++) {
-    const round = CUP_ROUNDS[i] || null;
-    const y = startY + i * (cardH + gap);
-    const done = i < career.matchIndex;
-    const current = i === career.matchIndex;
-    const x = W / 2 - cardW / 2;
-    panel(ctx, x, y, cardW, cardH, current ? 'rgba(13, 148, 136, 0.92)' : done ? 'rgba(30, 41, 59, 0.9)' : 'rgba(10, 20, 35, 0.88)');
-    const res = career.results ? career.results[i] : null;
-    const status = done ? (res ? res : '✓ played') : current ? '▶ NEXT UP' : '—';
-    text(ctx, `${round.label} — vs ${round.opponent.short}`, x + 18, y + 22, 17, '#ffffff', 'bold', 'left');
-    text(ctx, `${round.note}  ·  ${status}`, x + 18, y + 50, 12, '#cbd5e1', 'normal', 'left');
-  }
-  // Career record, right side.
-  panel(ctx, W / 2 + 210, 160, 260, 330, 'rgba(10, 20, 35, 0.88)');
-  text(ctx, 'CAREER RECORD', W / 2 + 340, 184, 16, '#fde047');
-  career.recordLines().forEach((l, i) => text(ctx, l, W / 2 + 340, 214 + i * 26, 13, '#e2e8f0', 'normal'));
-  // Achievements strip.
-  const unlocked = ACHIEVEMENTS.filter((a) => career.achievements.has(a.id)).slice(0, 6);
-  unlocked.forEach((a, i) => text(ctx, `★ ${a.name}`, W / 2 + 340, 330 + i * 22, 12, '#fde047', 'normal'));
-  button(game, ctx, 'to-tactics', 'CONTINUE TO THE TACTICS ROOM →', W / 2 - 200, H - 96, 400, 52, { size: 18 });
-}
-
-export function drawTactics(ctx, W, H, game) {
-  const career = game.career;
-  const round = career.currentRound;
-  ctx.fillStyle = 'rgba(4, 12, 24, 0.62)';
-  ctx.fillRect(0, 0, W, H);
-  text(ctx, 'TACTICS ROOM', W / 2, 66, 32, '#fde047');
-  text(ctx, `${round.label} · Kochi Dockers vs ${round.opponent.name} · ${game.match.weather.name}`, W / 2, 98, 16, '#ffffff', 'normal');
-  text(ctx, round.note, W / 2, 122, 14, '#cbd5e1', 'normal');
-
-  // Formation picker.
-  text(ctx, 'FORMATION', 60, 158, 15, '#fde047', 'bold', 'left');
-  let fx = 60;
-  for (const [key, f] of Object.entries(FORMATIONS)) {
-    const selected = career.formation === key;
-    button(game, ctx, `formation:${key}`, `${selected ? '● ' : ''}${f.name}`, fx, 172, 210, 44, { color: selected ? '#f59e0b' : '#1e3a5f', size: 15 });
-    text(ctx, f.blurb, fx + 105, 228, 11, '#94a3b8', 'normal');
-    fx += 226;
-  }
-  // Pressing picker.
-  text(ctx, 'PRESSING', 60, 262, 15, '#fde047', 'bold', 'left');
-  let px = 60;
-  for (const [key, p] of Object.entries(PRESSING)) {
-    const selected = career.pressing === key;
-    button(game, ctx, `pressing:${key}`, `${selected ? '● ' : ''}${p.name}`, px, 276, 210, 44, { color: selected ? '#f59e0b' : '#1e3a5f', size: 15 });
-    text(ctx, p.blurb, px + 105, 332, 11, '#94a3b8', 'normal');
-    px += 226;
-  }
-  // Training shop: 12 upgrades in a grid.
-  text(ctx, `TRAINING SHOP — ${career.trainingPoints} points banked (win = 3, goal = 1, clean sheet = 1)`, 60, 372, 15, '#fde047', 'bold', 'left');
-  const cols = 4, cw = 292, ch = 62;
-  UPGRADES.forEach((u, i) => {
-    const level = career.upgradeLevel(u.id);
-    const cost = career.upgradeCost(u.id);
-    const col = i % cols, row = Math.floor(i / cols);
-    const x = 60 + col * (cw + 12), y = 386 + row * (ch + 10);
-    const afford = cost !== null && career.trainingPoints >= cost;
-    panel(ctx, x, y, cw, ch, level > 0 ? 'rgba(13, 148, 136, 0.35)' : 'rgba(10, 20, 35, 0.88)');
-    text(ctx, `${u.name}  ${'★'.repeat(level)}${'☆'.repeat(3 - level)}`, x + 14, y + 18, 14, '#ffffff', 'bold', 'left');
-    text(ctx, u.blurb, x + 14, y + 40, 11, '#cbd5e1', 'normal', 'left');
-    const label = cost === null ? 'MAX' : `${cost} pt${cost > 1 ? 's' : ''}`;
-    button(game, ctx, `buy:${u.id}`, label, x + cw - 78, y + 12, 66, 38, { color: afford ? '#0d9488' : '#475569', size: 13, disabled: !afford });
-  });
-  button(game, ctx, 'kickoff', `▶  KICK OFF vs ${round.opponent.short}`, W / 2 - 180, H - 78, 360, 54, { size: 19 });
-}
-
-export function drawResult(ctx, W, H, game) {
-  const career = game.career;
-  const r = career.lastResult;
-  ctx.fillStyle = 'rgba(4, 12, 24, 0.66)';
-  ctx.fillRect(0, 0, W, H);
-  const title = r.won ? 'FULL-TIME — VICTORY!' : r.drawn ? 'FULL-TIME — A DRAW' : 'FULL-TIME — DEFEAT';
-  text(ctx, title, W / 2, 130, 40, r.won ? '#4ade80' : r.drawn ? '#fde047' : '#f87171');
-  text(ctx, `Kochi Dockers ${r.goalsFor} – ${r.goalsAgainst} ${r.opponent ? r.opponent.name : ''}`, W / 2, 186, 26, '#ffffff');
-  text(ctx, `${r.round ? r.round.label : ''} · ${r.points} training points earned`, W / 2, 224, 16, '#cbd5e1', 'normal');
-  panel(ctx, W / 2 - 320, 260, 640, 150, 'rgba(10, 20, 35, 0.9)');
-  text(ctx, 'MATCH REPORT', W / 2, 286, 16, '#fde047');
-  const lines = [
-    `Shots on target: Dockers ${r.shotsFor} — ${r.shotsAgainst} ${r.opponent ? r.opponent.short : ''}`,
-    `Possession: Dockers ${r.possession}% — ${100 - r.possession}% ${r.opponent ? r.opponent.short : ''}`,
-    `Top scorer: ${r.topScorer || '—'} · Team stamina at the whistle: ${Math.round(r.avgStamina)}%`,
-    `Morale now ${Math.round(career.morale)} · Training points banked: ${career.trainingPoints}`,
-  ];
-  lines.forEach((l, i) => text(ctx, l, W / 2, 318 + i * 26, 14, '#e2e8f0', 'normal'));
-  if (career.eliminated) {
-    text(ctx, 'The cup run ends here. The harbour will wait for next season.', W / 2, 450, 16, '#f87171', 'normal');
-    button(game, ctx, 'restart-cup', '↻  START A NEW CUP RUN', W / 2 - 170, 490, 340, 52, { size: 18 });
-  } else if (career.champions) {
-    button(game, ctx, 'champions', '🏆  LIFT THE CUP', W / 2 - 170, 490, 340, 52, { size: 18 });
-  } else {
-    button(game, ctx, 'next-tactics', 'NEXT MATCH →', W / 2 - 170, 490, 340, 52, { size: 18 });
-  }
-}
-
-export function drawChampion(ctx, W, H, game) {
-  const career = game.career;
-  ctx.fillStyle = 'rgba(4, 12, 24, 0.7)';
-  ctx.fillRect(0, 0, W, H);
-  text(ctx, '🏆', W / 2, 150, 72, '#ffffff');
-  text(ctx, 'HARBOR CITY CHAMPIONS!', W / 2, 240, 44, '#fde047');
-  text(ctx, 'The Kochi Dockers lift the cup in the monsoon rain at Marine Drive.', W / 2, 288, 18, '#ffffff', 'normal');
-  text(ctx, `Final record: ${career.record.won} wins, ${career.record.drawn} draws, ${career.record.lost} losses · ${career.record.goalsFor} goals`, W / 2, 322, 16, '#e2e8f0', 'normal');
-  text(ctx, `Achievements unlocked: ${career.achievements.size} / ${ACHIEVEMENTS.length}`, W / 2, 352, 16, '#e2e8f0', 'normal');
-  button(game, ctx, 'restart-cup', '↻  PLAY THE CUP AGAIN', W / 2 - 170, 420, 340, 54, { size: 18 });
-  button(game, ctx, 'back-title', 'BACK TO TITLE', W / 2 - 170, 490, 340, 48, { color: '#1e3a5f', size: 16 });
-}
-
-export function drawEliminated(ctx, W, H, game) {
-  const career = game.career;
-  ctx.fillStyle = 'rgba(4, 12, 24, 0.7)';
-  ctx.fillRect(0, 0, W, H);
-  text(ctx, 'THE CUP RUN ENDS', W / 2, 200, 40, '#f87171');
-  text(ctx, 'The Dockers are out. The harbour lights stay on for next season.', W / 2, 252, 18, '#ffffff', 'normal');
-  text(ctx, `Record: ${career.record.won}W ${career.record.drawn}D ${career.record.lost}L · ${career.achievements.size} / ${ACHIEVEMENTS.length} achievements`, W / 2, 292, 16, '#e2e8f0', 'normal');
-  button(game, ctx, 'restart-cup', '↻  START A NEW CUP RUN', W / 2 - 170, 360, 340, 54, { size: 18 });
-  button(game, ctx, 'back-title', 'BACK TO TITLE', W / 2 - 170, 430, 340, 48, { color: '#1e3a5f', size: 16 });
-}
-
-// Achievement toast, bottom-centre, slides in for a few seconds.
-export function drawToast(ctx, W, H, game) {
-  const toast = game.toast;
-  if (!toast) return;
-  const w = 420, h = 64;
-  const x = (W - w) / 2, y = H - 150;
-  panel(ctx, x, y, w, h, 'rgba(120, 80, 0, 0.94)');
-  ctx.strokeStyle = '#fde047';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.stroke();
-  text(ctx, `★ ACHIEVEMENT — ${toast.name}`, W / 2, y + 22, 16, '#fde047');
-  text(ctx, toast.blurb, W / 2, y + 46, 13, '#ffffff', 'normal');
-}
-
-export { WEATHERS, TEAMS };
